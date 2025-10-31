@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Flappy — Farcaster Mini App</title>
+  <meta name="description" content="A Flappy Bird-style mini game that works inside Farcaster as a Mini App." />
+
+  <!-- Open Graph (preview image) -->
+  <meta property="og:title" content="Flappy — Tap to Play" />
+  <meta property="og:description" content="Play a buttery-smooth Flappy mini game right inside Farcaster." />
+  <meta property="og:image" content="https://YOUR-DOMAIN/og.png" />
+
+  <!-- Farcaster Mini App Embed -->
+  <meta name="fc:miniapp" content='{
+    "version":"1",
+    "imageUrl":"https://YOUR-DOMAIN/og.png",
+    "button":{"title":"Play","action":{
+      "type":"launch_frame",
+      "name":"Flappy",
+      "url":"https://YOUR-DOMAIN/"
+    }}
+  }' />
+
+  <!-- Legacy Frames fallback -->
+  <meta name="fc:frame" content='{
+    "version":"1",
+    "imageUrl":"https://YOUR-DOMAIN/og.png",
+    "button":{"title":"Play","action":{
+      "type":"launch_frame",
+      "name":"Flappy",
+      "url":"https://YOUR-DOMAIN/"
+    }}
+  }' />
+
+  <style>
+    :root { --bg:#0e0f13; --fg:#e6e8ef; --accent:#7c5cff; --muted:#8b90a3; --pipe:#19c37d; --danger:#ff4d4f; }
+    *{box-sizing:border-box}
+    html,body{height:100%; margin:0; background:var(--bg); color:var(--fg); font-family:ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji"}
+
+    .frame { width: min(424px, 100vw); height: min(695px, 100vh); margin: 0 auto; display:flex; flex-direction:column; }
+
+    header { display:flex; align-items:center; gap:.6rem; padding:.8rem 1rem; border-bottom:1px solid #1b1e27; }
+    header img.icon{width:28px;height:28px;border-radius:8px}
+    header .title{font-weight:700; letter-spacing:.2px}
+    header .by{color:var(--muted); font-size:.85rem}
+    header .pill{margin-left:auto; font-size:.75rem; padding:.25rem .5rem; border:1px solid #232634; border-radius:999px; color:var(--muted)}
+    header .user{margin-left:auto; display:flex; align-items:center; gap:.5rem}
+    header .user img{width:24px;height:24px;border-radius:50%}
+
+    #gameWrap{position:relative; flex:1; background:linear-gradient(180deg,#0b0c10,#0e0f13 30%,#0b0c10); overflow:hidden}
+    canvas{display:block; margin:0 auto; image-rendering:auto; }
+
+    .hud{position:absolute; left:0; right:0; top:0; display:flex; justify-content:space-between; padding:.5rem .75rem; font-weight:700}
+    .hud .score{font-variant-numeric:tabular-nums}
+    .hud .btn{cursor:pointer; user-select:none; border:1px solid #232634; border-radius:10px; padding:.25rem .55rem; font-size:.9rem; color:var(--muted)}
+
+    .overlay{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:.75rem; background:linear-gradient(180deg, rgba(14,15,19,.65), rgba(14,15,19,.55)); text-align:center}
+    .overlay h1{margin:0; font-size:1.6rem}
+    .overlay p{margin:.15rem 0; color:var(--muted)}
+    .cta{display:inline-flex; align-items:center; gap:.5rem; background:var(--accent); color:white; font-weight:800; padding:.6rem 1rem; border-radius:14px; cursor:pointer; border:0; box-shadow:0 6px 16px rgba(124,92,255,.35)}
+    .row{display:flex; gap:.5rem; align-items:center; justify-content:center; flex-wrap:wrap}
+
+    footer{border-top:1px solid #1b1e27; display:flex; gap:.6rem; align-items:center; padding:.8rem 1rem; color:var(--muted); font-size:.85rem}
+    footer a{color:var(--fg); text-decoration:none; border-bottom:1px dotted #2a2f42}
+  </style>
+  <link rel="preconnect" href="https://auth.farcaster.xyz" />
+</head>
+<body>
+  <div class="frame">
+    <header>
+      <img class="icon" alt="Flappy icon" src="data:image/svg+xml;utf8,<?xml version='1.0' encoding='UTF-8'?><svg xmlns='http://www.w3.org/2000/svg' width='128' height='128' viewBox='0 0 128 128'><rect width='128' height='128' rx='24' fill='%2319c37d'/><path d='M32 72c8 0 12-8 20-8s12 8 20 8 12-8 20-8v24H32z' fill='%230e0f13'/><circle cx='56' cy='48' r='8' fill='%230e0f13'/><circle cx='72' cy='48' r='8' fill='%230e0f13'/><rect x='58' y='58' width='12' height='6' rx='2' fill='%230e0f13'/></svg>" />
+      <div>
+        <div class="title">Flappy</div>
+        <div class="by">Tap to fly</div>
+      </div>
+      <div class="pill" id="statusPill">Not signed in</div>
+      <div class="user" id="userBox" style="display:none">
+        <img id="pfp" alt="pfp"/>
+        <span id="uname" class="by"></span>
+      </div>
+    </header>
+
+    <div id="gameWrap">
+      <canvas id="game" width="424" height="600" aria-label="Flappy canvas" role="img"></canvas>
+      <div class="hud">
+        <div class="score">Score: <span id="score">0</span> · Best: <span id="best">0</span></div>
+        <div class="row">
+          <div class="btn" id="leaderBtn" title="Leaderboard">🏆</div>
+          <div class="btn" id="muteBtn" title="Toggle sound">🔊</div>
+        </div>
+      </div>
+      <div class="overlay" id="overlay">
+        <h1>Tap to fly</h1>
+        <p>Space / click / tap</p>
+        <div class="row">
+          <button class="cta" id="startBtn">Start</button>
+          <button class="cta" id="shareBtn" style="background:var(--pipe)">Share</button>
+        </div>
+        <div id="signinHint" class="by" style="margin-top:.5rem; opacity:.9">Sign in with Farcaster to compete on the leaderboard.</div>
+      </div>
+
+      <!-- Leaderboard Drawer -->
+      <div id="board" style="position:absolute; right:0; top:0; bottom:0; width:min(92%,340px); background:#0f1321; border-left:1px solid #1b1e27; box-shadow:-8px 0 20px rgba(0,0,0,.25); transform:translateX(100%); transition:transform .25s ease; display:flex; flex-direction:column;">
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:.75rem 1rem; border-bottom:1px solid #1b1e27;">
+          <strong>Leaderboard</strong>
+          <div class="btn" id="boardClose">✖</div>
+        </div>
+        <div id="boardBody" style="padding:.5rem 1rem; overflow:auto;">
+          <div class="by">No scores yet.</div>
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      <span>Farcaster-ready Mini App · <a href="https://farcaster.xyz/muammeryldrm42" target="_blank">@muammeryldrm42</a></span>
+    </footer>
+  </div>
+
+<script type="module">
+  import { sdk } from 'https://esm.sh/@farcaster/miniapp-sdk';
+  // expose for non-module scripts
+  window.__miniappSdk = sdk;
+
+  // Try to get Farcaster context and Quick Auth
+  const statusPill = document.getElementById('statusPill');
+  const userBox = document.getElementById('userBox');
+  const pfpImg = document.getElementById('pfp');
+  const unameSpan = document.getElementById('uname');
+
+  try {
+    const ctx = sdk?.context;
+    if (ctx?.user?.fid) {
+      window.fcUser = { fid: ctx.user.fid, username: ctx.user.username, pfp: ctx.user.pfpUrl };
+      statusPill.textContent = 'Signing in...';
+      try {
+        const { token } = await sdk.quickAuth.getToken();
+        if (token) statusPill.textContent = 'Signed in'; else statusPill.textContent = 'Sign in required';
+      } catch (e) {
+        try {
+          const nonce = Math.random().toString(36).slice(2, 12);
+          await sdk.actions.signIn({ nonce, acceptAuthAddress: true });
+          statusPill.textContent = 'Signed in';
+        } catch { statusPill.textContent = 'Sign in required'; }
+      }
+      userBox.style.display = 'flex';
+      pfpImg.src = window.fcUser.pfp || ('https://avatar.vercel.sh/'+encodeURIComponent(window.fcUser.username||('fid:'+window.fcUser.fid)));
+      unameSpan.textContent = '@'+(window.fcUser.username||('fid:'+window.fcUser.fid));
+      localStorage.setItem('fc_user', JSON.stringify(window.fcUser));
+    }
+  } catch {}
+
+  try { await sdk.actions.ready(); } catch {}
+</script>
+
+<script>
+(()=>{
+  const BASE_W = 424, BASE_H = 600;
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+
+  // DPR scaling for crisp rendering
+  const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+  let scale = 1;
+  const resize = ()=>{
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.round(rect.width * dpr);
+    const h = Math.round(rect.height * dpr);
+    canvas.width = w; canvas.height = h;
+    scale = w / BASE_W;
+  };
+  resize(); addEventListener('resize', resize);
+
+  // Game state
+  let state = 'ready'; // 'ready' | 'play' | 'dead'
+  let score = 0; let best = parseInt(localStorage.getItem('flappy_best')||'0',10);
+  const scoreEl = document.getElementById('score');
+  const bestEl = document.getElementById('best');
+  bestEl.textContent = best;
+
+  // Tuned physics
+  const PHYS = {
+    GRAV: 0.25,
+    FLAP: -5.2,
+    MAX_VY: 7.5,
+    PIPE_GAP: 160,
+    PIPE_W: 60,
+    SPEED: 1.6
+  }; // physics
+
+  // Bird
+  const bird = { x: 110, y: BASE_H/2, vy: 0, r: 14, anim:0 };
+
+  // Pipes
+  let pipes = []; let pipeTick = 0; const PIPE_SPAWN = 95; // slower spawn
+  let postedScore = false; // prevent double insert per round
+
+  // Parallax background params
+  let timeMs = 0;
+
+  // Audio (optional)
+  const audioCtx = (typeof AudioContext !== 'undefined') ? new AudioContext() : null;
+  let muted = false; const muteBtn = document.getElementById('muteBtn');
+  function beep(freq=880, dur=0.06){
+    if(!audioCtx || muted) return;
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.frequency.value = freq; o.type = 'square';
+    g.gain.value = 0.015; o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + dur);
+  }
+  muteBtn.onclick=()=>{ muted=!muted; muteBtn.textContent = muted ? '🔈' : '🔊'; };
+
+  // Controls
+  const overlay = document.getElementById('overlay');
+  const startBtn = document.getElementById('startBtn');
+  const shareBtn = document.getElementById('shareBtn');
+  const flap = ()=>{ if(state==='play'){ bird.vy = PHYS.FLAP; bird.anim = 1; beep(1200); } };
+  const start = ()=>{
+    if(state==='play') return;
+    if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    state='play'; score=0; postedScore=false; scoreEl.textContent=score; bird.y=BASE_H/2; bird.vy=PHYS.FLAP; pipes.length=0; pipeTick=0; timeMs=0;
+    overlay.style.display='none';
+  };
+  addEventListener('keydown', e=>{ if(e.code==='Space'){ e.preventDefault(); (state==='play')? flap(): start(); } });
+  canvas.addEventListener('pointerdown', ()=>{ (state==='play')? flap(): start(); });
+  startBtn.addEventListener('click', start);
+
+  // Farcaster share
+  shareBtn.addEventListener('click', ()=>{
+    try {
+      parent.postMessage({ type: 'farcaster:composeCast', data: { text: 'I just played Flappy! 🐦 Try it: https://YOUR-DOMAIN/' } }, '*');
+    } catch(err) { window.open('https://warpcast.com/~/compose?text='+encodeURIComponent('I just played Flappy! 🐦 Try it: https://YOUR-DOMAIN/')); }
+  });
+
+  function spawnPipe(){
+    const mid = 120 + Math.random()* (BASE_H-300);
+    pipes.push({ x: BASE_W+PHYS.PIPE_W, top: mid-PHYS.PIPE_GAP/2, bot: mid+PHYS.PIPE_GAP/2, scored:false });
+  }
+
+  // Pretty helpers
+  function roundedRect(ctx,x,y,w,h,r,fill){
+    ctx.beginPath();
+    ctx.moveTo(x+r,y);
+    ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r);
+    ctx.arcTo(x,y,x+w,y,r);
+    if(fill){ ctx.fillStyle = fill; ctx.fill(); } else { ctx.stroke(); }
+  }
+
+  function drawBackground(t){
+    const g = ctx.createLinearGradient(0,0,0,BASE_H);
+    g.addColorStop(0,'#0b1220');
+    g.addColorStop(1,'#0e0f13');
+    ctx.fillStyle = g; ctx.fillRect(0,0,BASE_W,BASE_H);
+
+    // stars
+    ctx.globalAlpha = 0.35;
+    for(let i=0;i<40;i++){
+      const x = (i*73 + (t*0.02))% (BASE_W+80) - 40;
+      const y = (i*37 % (BASE_H-120)) + 20;
+      ctx.fillRect(x,y,1,1);
+    }
+    ctx.globalAlpha = 1;
+
+    // Parallax mountains
+    ctx.fillStyle = '#121829';
+    const offset1 = -((t*0.03)%BASE_W);
+    for(let k=-1;k<=1;k++){
+      const x = k*BASE_W + offset1;
+      ctx.beginPath();
+      ctx.moveTo(x, BASE_H-110);
+      ctx.lineTo(x+90, BASE_H-170);
+      ctx.lineTo(x+180, BASE_H-110);
+      ctx.lineTo(x+260, BASE_H-160);
+      ctx.lineTo(x+360, BASE_H-110);
+      ctx.lineTo(x+BASE_W, BASE_H-110);
+      ctx.lineTo(x+BASE_W, BASE_H);
+      ctx.lineTo(x, BASE_H);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  function drawGround(t){
+    const h = 46;
+    const y = BASE_H - h;
+    ctx.fillStyle = '#1a2035';
+    ctx.fillRect(0,y,BASE_W,h);
+    const off = -((t*PHYS.SPEED*2)%20);
+    ctx.globalAlpha = 0.22;
+    for(let x=off; x<BASE_W; x+=20){
+      ctx.fillStyle = '#2a324f';
+      ctx.fillRect(x,y,10,h);
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#303a5e';
+    ctx.fillRect(0,y,BASE_W,2);
+  }
+
+  function drawPipe(p){
+    const w = PHYS.PIPE_W;
+    ctx.fillStyle = '#19c37d';
+    ctx.fillRect(p.x, 0, w, p.top);
+    ctx.fillRect(p.x, p.bot, w, BASE_H - p.bot);
+    ctx.fillStyle = '#12a166';
+    ctx.fillRect(p.x-2, p.top-14, w+4, 14);
+    ctx.fillRect(p.x-2, p.bot, w+4, 14);
+    ctx.globalAlpha = 0.2; ctx.fillStyle = '#ffffff';
+    ctx.fillRect(p.x+4, 0, 6, p.top);
+    ctx.fillRect(p.x+4, p.bot, 6, BASE_H - p.bot);
+    ctx.globalAlpha = 1;
+  }
+
+  function drawBird(){
+    const tilt = Math.max(-0.35, Math.min(0.6, bird.vy/8));
+    ctx.save();
+    ctx.translate(bird.x, bird.y);
+    ctx.rotate(tilt);
+    ctx.globalAlpha = 0.25;
+    ctx.beginPath(); ctx.ellipse(0, 16, 14, 6, 0, 0, Math.PI*2); ctx.fillStyle = '#000'; ctx.fill();
+    ctx.globalAlpha = 1;
+
+    roundedRect(ctx, -bird.r, -bird.r, bird.r*2, bird.r*1.7, 9, '#ffd166');
+    const g = ctx.createLinearGradient(0,-bird.r,0,bird.r);
+    g.addColorStop(0,'#ffe08a'); g.addColorStop(1,'#ffd166');
+    ctx.fillStyle = g; roundedRect(ctx, -bird.r+3, -bird.r+6, bird.r*2-6, bird.r*1.2, 8, null); ctx.fill();
+
+    const flap = Math.sin(bird.anim*8) * 4;
+    roundedRect(ctx, -8, -2-flap, 16, 10, 5, '#ffe08a');
+
+    ctx.fillStyle = '#0e0f13'; ctx.beginPath(); ctx.arc(4, -5, 2.6, 0, Math.PI*2); ctx.fill();
+    roundedRect(ctx, 9, -1, 9, 5, 2, '#fca311');
+    ctx.restore();
+  }
+
+  function handleGameOver(){
+    if(state!=='play') return;
+    state='dead';
+    beep(220,.15);
+    if(score>best){ best=score; localStorage.setItem('flappy_best', String(best)); bestEl.textContent = best; }
+    saveScore(score);
+  }
+
+  let lastTs = performance.now();
+  function step(now){
+    const dt = Math.min(32, now - lastTs);
+    lastTs = now; timeMs += dt;
+
+    ctx.setTransform(scale,0,0,scale,0,0);
+    ctx.clearRect(0,0,BASE_W,BASE_H);
+
+    drawBackground(timeMs);
+
+    if(state==='play'){
+      const f = dt/16.67;
+      bird.vy = Math.min(PHYS.MAX_VY, bird.vy + PHYS.GRAV * f);
+      bird.y += bird.vy * f;
+      bird.anim += 0.04 * f;
+
+      pipeTick += 1*f;
+      if(pipeTick>PIPE_SPAWN){ pipeTick=0; spawnPipe(); }
+      for(const p of pipes){ p.x -= PHYS.SPEED * f; }
+      pipes = pipes.filter(p=> p.x > -PHYS.PIPE_W-12);
+
+      for(const p of pipes){
+        if(!p.scored && p.x + PHYS.PIPE_W < bird.x-bird.r){ p.scored = true; score++; scoreEl.textContent = score; beep(1000, .04); }
+        if(bird.x+bird.r > p.x && bird.x-bird.r < p.x+PHYS.PIPE_W){
+          if(bird.y-bird.r < p.top || bird.y+bird.r > p.bot){ handleGameOver(); }
+        }
+      }
+      if(bird.y+bird.r > BASE_H-46 || bird.y-bird.r < 0){ handleGameOver(); }
+    } else if(state==='dead'){
+      overlay.style.display='flex';
+      overlay.querySelector('h1').textContent = 'Game over';
+      overlay.querySelector('p').textContent = `Score ${score} · Best ${best}`;
+      state='ready';
+    }
+
+    for(const p of pipes){ drawPipe(p); }
+    drawGround(timeMs);
+    drawBird();
+
+    requestAnimationFrame(step);
+  }
+
+  async function saveScore(score){
+    if(!(Number.isFinite(score) && score>0)) return;
+    try{
+      const sdk = window.__miniappSdk;
+      let token = '';
+      try { const res = await sdk.quickAuth.getToken(); token = res?.token || ''; } catch {}
+      await fetch('/api/score', {
+        method:'POST',
+        headers:{ 'content-type':'application/json', ...(token?{Authorization:`Bearer ${token}`}:{}) },
+        body: JSON.stringify({ score })
+      });
+    }catch(e){ console.warn('saveScore failed', e); }
+  }
+
+  async function fetchLeaderboard(){
+    try{
+      const r = await fetch('/api/leaderboard');
+      if(!r.ok){ return `<div class="by">Leaderboard error: ${r.status}</div>`; }
+      const data = await r.json();
+      if(!data?.length){ return '<div class="by">No scores yet.</div>'; }
+      return data.map((r, i)=>{
+        const rank = i+1; const crown = i===0?'👑 ':'';
+        const pfp = r.pfp_url || ('https://avatar.vercel.sh/'+encodeURIComponent(r.username||('fid:'+r.fid)));
+        return `<div style="display:flex; align-items:center; gap:.6rem; padding:.5rem 0; border-bottom:1px dashed #1b2033">
+          <div style="width:1.5rem; text-align:right">${rank}</div>
+          <img src="${pfp}" style="width:28px;height:28px;border-radius:50%"/>
+          <div style="flex:1"><strong>${crown}${r.username?('@'+r.username):('fid:'+r.fid)}</strong></div>
+          <div style="font-variant-numeric:tabular-nums">${r.score}</div>
+        </div>`;
+      }).join('');
+    }catch(e){ return `<div class="by">Leaderboard error</div>`; }
+  }
+
+  const board = document.getElementById('board');
+  const boardBody = document.getElementById('boardBody');
+  const leaderBtn = document.getElementById('leaderBtn');
+  const boardClose = document.getElementById('boardClose');
+  leaderBtn.onclick = async ()=>{ board.style.transform = 'translateX(0)'; boardBody.innerHTML = await fetchLeaderboard(); };
+  boardClose.onclick = ()=>{ board.style.transform = 'translateX(100%)'; };
+})();
+</script>
+</body>
+</html>
